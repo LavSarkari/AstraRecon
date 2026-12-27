@@ -1,30 +1,74 @@
 <p align="center">
-  <img src="logo.png" width="360" alt="AstraRecon Logo" />
+  <img src="logo.png" width="320" alt="AstraRecon — Autonomous Attack Surface Management & Recon Workflow Engine" />
 </p>
 
 <h1 align="center">AstraRecon</h1>
 
 <p align="center">
-  <strong>Visual Recon Workflow Engine</strong><br>
-  <em>Linux-first, DAG-orchestrated reconnaissance with persistent sessions, CAS caching, multi-tool fan-out, and AI-ready exports.</em>
+  <strong>Autonomous Recon Workflow Engine for Attack Surface Management, Bug Bounty &amp; Red Teaming</strong><br>
+  <em>Linux-first, DAG-orchestrated security reconnaissance with persistent resumable sessions, SHA-256 CAS caching, 13-tool parallel fan-out, and LLM-ready AI exports.</em>
 </p>
 
 <p align="center">
   <a href="https://pypi.org/project/astrarecon/"><img src="https://img.shields.io/pypi/v/astrarecon?color=1DA1FF&style=flat-square" alt="PyPI Version"/></a>
+  <a href="https://pypi.org/project/astrarecon/"><img src="https://img.shields.io/pypi/dm/astrarecon?color=22C55E&style=flat-square" alt="PyPI Downloads"/></a>
+  <a href="https://github.com/LavSarkari/AstraRecon/stargazers"><img src="https://img.shields.io/github/stars/LavSarkari/AstraRecon?color=F59E0B&style=flat-square" alt="GitHub Stars"/></a>
   <img src="https://img.shields.io/badge/Python-3.11%2B-blue?style=flat-square" alt="Python 3.11+"/>
-  <img src="https://img.shields.io/badge/Platform-Linux%20%7C%20WSL-1DA1FF?style=flat-square" alt="Linux | WSL"/>
-  <img src="https://img.shields.io/badge/Architecture-DAG%20(Kahn's%20Sort)-22C55E?style=flat-square" alt="DAG Architecture"/>
-  <img src="https://img.shields.io/badge/UI-Rich%20Live-1DA1FF?style=flat-square" alt="Rich Live UI"/>
+  <img src="https://img.shields.io/badge/Platform-Linux%20%7C%20WSL2-1DA1FF?style=flat-square" alt="Linux | WSL2"/>
+  <img src="https://img.shields.io/badge/Engine-DAG%20(Kahn's%20Sort)-22C55E?style=flat-square" alt="DAG Architecture"/>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-F59E0B?style=flat-square" alt="License: MIT"/></a>
 </p>
+
+<!-- Quick Navigation Tabs -->
+<p align="center">
+  <a href="#-30-second-quick-start"><strong>🚀 Quick Start</strong></a> &nbsp;•&nbsp;
+  <a href="#live-cli-demo-wsl2--linux"><strong>⚡ Live Demo</strong></a> &nbsp;•&nbsp;
+  <a href="#installation"><strong>📦 Install</strong></a> &nbsp;•&nbsp;
+  <a href="#interface-tour-cli-first"><strong>💻 CLI Tour</strong></a> &nbsp;•&nbsp;
+  <a href="#workflow-presets"><strong>🎯 Presets</strong></a> &nbsp;•&nbsp;
+  <a href="#integrated-arsenal-13-tools"><strong>🧰 13 Tools</strong></a> &nbsp;•&nbsp;
+  <a href="#adding-custom-tools--plugins"><strong>🔌 Plugins</strong></a> &nbsp;•&nbsp;
+  <a href="#ai-distillation-bundle"><strong>🧠 AI Exports</strong></a> &nbsp;•&nbsp;
+  <a href="#visual-dag-canvas--web-dashboard"><strong>🌐 Web UI</strong></a> &nbsp;•&nbsp;
+  <a href="ARCHITECTURE.md"><strong>📐 Architecture</strong></a> &nbsp;•&nbsp;
+  <a href="ROADMAP.md"><strong>🗺️ Roadmap</strong></a>
+</p>
+
+---
+
+## 🚀 30-Second Quick Start
+
+```bash
+# 1. Install AstraRecon globally with uv (or pipx / pip)
+uv tool install astrarecon
+
+# 2. Verify environment & auto-install all 13 recon binaries into ~/.astrarecon/bin/
+astrarecon doctor --install-missing
+
+# 3. Run the full 12-stage DAG reconnaissance pipeline
+astrarecon scan example.com
+```
+
+> 💡 **Prefer an interactive shell?** Run `astrarecon -i` for the Metasploit-style interactive console, or `astrarecon ui` for the Visual DAG Canvas.
 
 ---
 
 ## What is AstraRecon?
 
-**AstraRecon** is not another wrapper around security binaries. It is an autonomous, graph-based **recon workflow engine** built for modern security engineers, red teams, and bug bounty hunters.
+**AstraRecon** is an autonomous, graph-based **reconnaissance & attack surface management (ASM) engine** built for **bug bounty hunters, red teams, penetration testers, and AppSec engineers**.
 
-It executes complex fan-in and fan-out reconnaissance pipelines using a directed acyclic graph (DAG) scheduler — zero terminal spam, zero lost state, and zero redundant re-execution.
+Instead of fragile bash scripts that pipe `subfinder | httpx | nuclei` blindly and lose hours of progress on a timeout or Ctrl+C, AstraRecon schedules every tool as a node in a **Directed Acyclic Graph (DAG)** — delivering zero terminal spam, atomic checkpoint resumption, SHA-256 artifact caching, and token-budgeted AI triage bundles.
+
+### Why AstraRecon vs. Traditional Bash Recon Scripts?
+
+| Capability | Fragile Bash Scripts | AstraRecon DAG Engine |
+| :--- | :--- | :--- |
+| **Execution Model** | Sequential pipes; one failure breaks the chain | **Kahn's Topological DAG** with parallel fan-out & fault isolation |
+| **Interrupted Scans** | Start over from scratch | **Atomic Checkpoints** resume from the exact failed/interrupted node |
+| **Repeated Targets** | Re-runs slow tools every time | **SHA-256 CAS Cache** skips identical tool runs instantaneously |
+| **Terminal Output** | Unreadable interleaved stdout spam | **Rich Live Viewport** with per-stage timers, spinners & item yields |
+| **Scope Safety** | Easy to accidentally scan out-of-scope hosts | **Built-in Scope Guard** with regex `--scope-include` / `--scope-exclude` |
+| **LLM / AI Triage** | Megabytes of raw JSONL logs | **AI Distillation Bundles** (`prompt.md` + `findings.json` + `js_manifest.json`) |
 
 ---
 
@@ -461,6 +505,18 @@ python -m twine check dist/*
 ```
 
 Pull requests and issues are welcome! For major pipeline changes or new plugins, please open an issue first to discuss the design.
+
+---
+
+## Support & Star ⭐
+
+If **AstraRecon** saves you time during bug bounty hunting, red team engagements, or attack surface audits, please consider giving the repository a **Star ⭐** — it helps more security engineers discover the project!
+
+<p align="center">
+  <a href="https://github.com/LavSarkari/AstraRecon/stargazers">
+    <img src="https://img.shields.io/github/stars/LavSarkari/AstraRecon?style=social" alt="Star AstraRecon on GitHub"/>
+  </a>
+</p>
 
 ---
 

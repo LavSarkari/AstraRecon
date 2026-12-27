@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "astrarecon"
 dynamic = ["version"]
-description = "Linux-first, DAG-based recon orchestration engine with persistent sessions and Content-Addressed Storage."
+description = "Autonomous DAG-based reconnaissance & attack surface management (ASM) engine with resumable sessions, CAS caching, and AI-ready exports."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.11"
@@ -15,15 +15,25 @@ authors = [
 keywords = [
     "recon",
     "reconnaissance",
-    "security",
+    "attack-surface-management",
+    "cybersecurity",
+    "offensive-security",
     "bugbounty",
+    "red-team",
+    "penetration-testing",
+    "appsec",
     "osint",
     "dag",
     "orchestration",
     "subfinder",
     "nuclei",
     "httpx",
+    "katana",
+    "dnsx",
+    "naabu",
+    "dalfox",
     "amass",
+    "wsl2",
 ]
 classifiers = [
     "Development Status :: 4 - Beta",

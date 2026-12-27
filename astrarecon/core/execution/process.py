@@ -27,6 +27,7 @@ class ProcessRunner:
         cwd: Optional[Path] = None,
         env: Optional[dict[str, str]] = None,
         timeout_seconds: Optional[int] = None,
+        stdin_path: Optional[Path] = None,
     ) -> int:
         """Executes a command vector streaming directly to disk with process group isolation.
         
@@ -59,11 +60,18 @@ class ProcessRunner:
             # CREATE_NEW_PROCESS_GROUP on Windows
             creationflags = 0x00000200  # subprocess.CREATE_NEW_PROCESS_GROUP
 
-        with open(stdout_path, "wb") as out_f, open(stderr_path, "wb") as err_f:
+        exec_args = list(cmd_args)
+        if sys.platform == "win32" and exec_args and exec_args[0].lower().endswith((".bat", ".cmd")):
+            exec_args = ["cmd.exe", "/c", *exec_args]
+
+        from contextlib import nullcontext
+
+        stdin_cm = open(stdin_path, "rb") if (stdin_path and stdin_path.is_file()) else nullcontext(asyncio.subprocess.DEVNULL)
+        with stdin_cm as stdin_target, open(stdout_path, "wb") as out_f, open(stderr_path, "wb") as err_f:
             if sys.platform != "win32":
                 proc = await asyncio.create_subprocess_exec(
-                    *cmd_args,
-                    stdin=asyncio.subprocess.DEVNULL,
+                    *exec_args,
+                    stdin=stdin_target,
                     stdout=out_f,
                     stderr=err_f,
                     cwd=str(cwd) if cwd else None,
@@ -72,8 +80,8 @@ class ProcessRunner:
                 )
             else:
                 proc = await asyncio.create_subprocess_exec(
-                    *cmd_args,
-                    stdin=asyncio.subprocess.DEVNULL,
+                    *exec_args,
+                    stdin=stdin_target,
                     stdout=out_f,
                     stderr=err_f,
                     cwd=str(cwd) if cwd else None,

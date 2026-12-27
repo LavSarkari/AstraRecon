@@ -126,7 +126,8 @@ class ToolInstaller:
                     os.chmod(dest, 0o755)
                 else:
                     bat_path = target_dir / f"{bin_name}.bat"
-                    bat_path.write_text(f"@echo off\r\nwsl -e ~/.astrarecon/bin/{bin_name} %*\r\n")
+                    dest_win = str(dest).replace("\\", "\\\\")
+                    bat_path.write_text(f'@echo off\r\nwsl -e bash -lc "\'$(wslpath -u \'{dest_win}\')\' $*" -- %*\r\n', encoding="utf-8")
                 return True, "Downloaded official subenum.sh script"
             except Exception as e:
                 return False, f"Script download failed: {e}"
@@ -274,15 +275,23 @@ class ToolInstaller:
             except subprocess.CalledProcessError:
                 pass  # wrapper will surface dep errors at runtime
 
-        # Write an executable bash wrapper
-        wrapper = target_dir / bin_name
-        wrapper.write_text(
-            f"#!/usr/bin/env bash\n"
-            f"# AstraRecon-managed wrapper for {bin_name}\n"
-            f"exec {python_exe} '{entry_path}' \"$@\"\n",
-            encoding="utf-8",
-        )
-        os.chmod(wrapper, 0o755)
+        # Write platform-appropriate wrapper
+        import shlex
+        if sys.platform == "win32":
+            bat_wrapper = target_dir / f"{bin_name}.bat"
+            bat_wrapper.write_text(
+                f'@echo off\r\n"{python_exe}" "{entry_path}" %*\r\n',
+                encoding="utf-8",
+            )
+        else:
+            wrapper = target_dir / bin_name
+            wrapper.write_text(
+                f"#!/usr/bin/env bash\n"
+                f"# AstraRecon-managed wrapper for {bin_name}\n"
+                f"exec {shlex.quote(python_exe)} {shlex.quote(str(entry_path))} \"$@\"\n",
+                encoding="utf-8",
+            )
+            os.chmod(wrapper, 0o755)
 
         return True, f"Cloned from GitHub + wrapper written ({entry_path.name})"
 

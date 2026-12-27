@@ -123,44 +123,7 @@ Instant verification of Python/Go runtimes and all 13 security tool binaries:
 
 ### 5. Existing Session Detection & Quick Actions
 
-When previous recon runs exist for the target, AstraRecon presents an interactive menu with instant resumption, viewing, and clearing options:
-
-```text
-╭─ ASTRARECON ─ Existing Sessions Detected ───────────────────────────────────╮
-│                                                                             │
-│  Found 2 existing recon session(s) for target 'example.com':                │
-│                                                                             │
-│  [1] 2026-09-26-002-example-com   5m ago   ● Completed     12/12 stages done│
-│  [2] 2026-09-26-001-example-com   2h ago   ● Interrupted    7/12 stages done│
-│                                                                             │
-│  Actions:                                                                   │
-│  [v] View results for latest session                                        │
-│  [r] Resume / re-run latest session                                         │
-│  [f] Start a fresh scan (create new session)                                │
-│  [c] Clear all existing sessions for 'example.com' and start fresh          │
-│  [q] Cancel and exit                                                        │
-│                                                                             │
-╰─────────────────────────────────────────────────────────────────────────────╯
-```
-
-### 3. Post-Scan Summary & Results Table
-
-```text
-╭──────────────────────────────────────────────────────────────╮
-│                                                              │
-│   ✔ Scan Completed for example.com in 00m 42s                │
-│   ──────────────────────────────────────────────────         │
-│   Session ID          2026-09-26-002-example-com             │
-│   Subdomains          216                                    │
-│   Live HTTP Hosts     48                                     │
-│   Vulnerabilities     3                                      │
-│   AI Export Bundle    ~/.astrarecon/sessions/.../exports     │
-│                                                              │
-│   Run 'astrarecon export ai 2026-09-26-002-example-com'      │
-│   to inspect the prompt bundle.                              │
-│                                                              │
-╰──────────────────────────────────────────────────────────────╯
-```
+When previous recon runs exist for a target, `astrarecon scan <target>` presents an interactive menu to `[v]` view the latest results, `[r]` resume/re-run, `[f]` start fresh, or `[c]` clear previous sessions.
 
 ---
 

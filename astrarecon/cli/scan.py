@@ -3,7 +3,7 @@
 import asyncio
 import sys
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
@@ -364,9 +364,26 @@ def build_workflow(
                 else:
                     edges.append(EdgeDefinition(source="scope_guard", source_port="in_scope", target=wt, target_port=in_port))
 
-    # Handle dynamic tool skips (--skip)
+    # Handle dynamic tool skips (--skip) while preserving DAG connectivity
     if skip_tools:
         skip_set = set(skip_tools)
+        for skipped_id in list(skip_set):
+            in_edges = [e for e in edges if e.target == skipped_id]
+            out_edges = [e for e in edges if e.source == skipped_id]
+            for ie in in_edges:
+                for oe in out_edges:
+                    if ie.source != oe.target and ie.source not in skip_set and oe.target not in skip_set:
+                        new_edge = EdgeDefinition(
+                            source=ie.source,
+                            source_port=ie.source_port,
+                            target=oe.target,
+                            target_port=oe.target_port,
+                        )
+                        if not any(
+                            e.source == new_edge.source and e.target == new_edge.target and e.target_port == new_edge.target_port
+                            for e in edges
+                        ):
+                            edges.append(new_edge)
         nodes = [n for n in nodes if n.id not in skip_set]
         edges = [e for e in edges if e.source not in skip_set and e.target not in skip_set]
 
@@ -444,7 +461,7 @@ def run_scan(
         env = EnvironmentInspector.inspect()
 
     fp = EnvFingerprint(
-        captured_at=datetime.utcnow(),
+        captured_at=datetime.now(timezone.utc).replace(tzinfo=None),
         os_distro=env.os_name,
         os_version=env.os_version,
         kernel=env.kernel,
@@ -510,7 +527,7 @@ def run_scan(
             latest_dir, latest_snap = existing_sessions[0]
             latest_cps = session_mgr.load_checkpoints(latest_dir)
             latest_completed = sum(1 for c in latest_cps.values() if c.status == NodeExecutionStatus.COMPLETED)
-            latest_total = max(len(latest_cps), 7)
+            latest_total = max(len(latest_cps), 1)
             latest_is_done = (latest_snap.status == SessionStatus.COMPLETED) and (latest_completed >= latest_total)
 
             menu_text = Text()
@@ -627,6 +644,38 @@ def run_scan(
             skip_tools=skip_tools,
             custom_tools=custom_list,
         )
+        if diff_only and target:
+            prev_sessions = session_mgr.get_sessions_for_target(target)
+            baseline_path = None
+            for prev_dir, prev_snap in prev_sessions:
+                if prev_snap.status == SessionStatus.COMPLETED:
+                    for cand in (
+                        prev_dir / "artifacts" / "union_dedupe_deduped_subdomains.txt",
+                        prev_dir / "artifacts" / "subfinder_subdomains.txt",
+                    ):
+                        if cand.is_file() and cand.stat().st_size > 0:
+                            baseline_path = str(cand)
+                            break
+                if baseline_path:
+                    break
+            if baseline_path:
+                from astrarecon.core.models.workflow import EdgeDefinition, NodeDefinition
+                source_node_id = "union_dedupe" if any(n.id == "union_dedupe" for n in wf.nodes) else (
+                    "subfinder" if any(n.id == "subfinder" for n in wf.nodes) else None
+                )
+                if source_node_id:
+                    source_port = "output" if source_node_id == "union_dedupe" else "subdomains"
+                    delta_node = NodeDefinition(
+                        id="delta_engine",
+                        type="builtin.delta_engine",
+                        config={"baseline_artifact": baseline_path},
+                    )
+                    out_edges = [e for e in wf.edges if e.source == source_node_id]
+                    wf.edges = [e for e in wf.edges if e.source != source_node_id]
+                    wf.nodes.append(delta_node)
+                    wf.edges.append(EdgeDefinition(source=source_node_id, source_port=source_port, target="delta_engine", target_port="current"))
+                    for oe in out_edges:
+                        wf.edges.append(EdgeDefinition(source="delta_engine", source_port="new_assets", target=oe.target, target_port=oe.target_port))
         session_dir = session_mgr.create_session(target=target, workflow=wf, fingerprint=fp)
         is_resume = False
 

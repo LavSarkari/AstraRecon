@@ -11,16 +11,19 @@ import json
 import mimetypes
 import os
 import queue
+import re
 import shutil
 import sys
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import parse_qs, unquote, urlparse
+
+import yaml
 
 from astrarecon import __version__
 from astrarecon.cli.scan import build_workflow
@@ -480,10 +483,39 @@ class AstraRequestHandler(BaseHTTPRequestHandler):
         self._send_cors_headers()
         self.end_headers()
 
+    def _is_allowed_origin(self, origin: Optional[str]) -> bool:
+        if not origin:
+            return True
+        parsed_origin = urlparse(origin)
+        origin_host = parsed_origin.hostname or ""
+        req_host = (self.headers.get("Host") or "").split(":")[0]
+        return origin_host in ("127.0.0.1", "localhost", "::1") or (req_host and origin_host == req_host)
+
     def _send_cors_headers(self):
-        self.send_header("Access-Control-Allow-Origin", "*")
+        origin = self.headers.get("Origin")
+        if origin and self._is_allowed_origin(origin):
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+
+    @staticmethod
+    def _safe_session_dir(mgr: SessionManager, raw_id: str) -> Optional[Path]:
+        session_id = unquote(raw_id).strip().strip("/")
+        if not session_id or "/" in session_id or "\\" in session_id or ".." in session_id:
+            return None
+        base = mgr.base_dir.resolve()
+        candidate = (base / session_id).resolve()
+        if not candidate.is_relative_to(base) or candidate == base:
+            return None
+        return candidate
+
+    @staticmethod
+    def _safe_node_id(raw_node_id: str) -> Optional[str]:
+        nid = unquote(raw_node_id).strip()
+        if not nid or not re.fullmatch(r"[A-Za-z0-9._-]+", nid) or ".." in nid:
+            return None
+        return nid
 
     def _send_json(self, data: Any, status: int = 200):
         body = json.dumps(data, default=str).encode("utf-8")
@@ -645,10 +677,13 @@ class AstraRequestHandler(BaseHTTPRequestHandler):
         if path.startswith("/api/session/"):
             parts = path.strip("/").split("/")
             if len(parts) >= 3:
-                session_id = parts[2]
+                session_id = unquote(parts[2])
                 mgr = SessionManager()
-                s_dir = mgr.base_dir / session_id
+                s_dir = self._safe_session_dir(mgr, session_id)
 
+                if s_dir is None:
+                    self._send_json({"error": "Invalid session ID"}, status=400)
+                    return
                 if not s_dir.exists():
                     self._send_json({"error": "Session not found"}, status=404)
                     return
@@ -707,7 +742,10 @@ class AstraRequestHandler(BaseHTTPRequestHandler):
 
                 # /api/session/<id>/logs/<node_id>
                 if len(parts) == 5 and parts[3] == "logs":
-                    node_id = parts[4]
+                    node_id = self._safe_node_id(parts[4])
+                    if not node_id:
+                        self._send_json({"error": "Invalid node ID"}, status=400)
+                        return
                     stdout_f = s_dir / "logs" / f"{node_id}.stdout.log"
                     stderr_f = s_dir / "logs" / f"{node_id}.stderr.log"
                     out_text = stdout_f.read_text(encoding="utf-8", errors="ignore") if stdout_f.exists() else ""
@@ -759,6 +797,11 @@ class AstraRequestHandler(BaseHTTPRequestHandler):
         self._serve_static(path)
 
     def do_POST(self):
+        origin = self.headers.get("Origin")
+        if origin and not self._is_allowed_origin(origin):
+            self._send_json({"error": "Forbidden origin"}, status=403)
+            return
+
         parsed = urlparse(self.path)
         path = parsed.path
 
@@ -780,6 +823,9 @@ class AstraRequestHandler(BaseHTTPRequestHandler):
             workflow = body.get("workflow", "default")
             profile = body.get("profile", "auto")
             proxy = body.get("proxy", "").strip() or None
+            if proxy and not any(proxy.startswith(p) for p in ("http://", "https://", "socks5://", "socks4://")):
+                self._send_json({"error": "Invalid proxy URL scheme. Use http://, https://, socks5://, or socks4://"}, status=400)
+                return
             custom_tools = body.get("custom_tools") or None
             skip_tools = body.get("skip_tools") or None
             with_tools = body.get("with_tools") or None
@@ -826,7 +872,7 @@ class AstraRequestHandler(BaseHTTPRequestHandler):
                     "name": p_name,
                     "target": p_target,
                     "disabled_tools": p_disabled,
-                    "created_at": datetime.utcnow().isoformat(),
+                    "created_at": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
                     "last_run": None,
                 })
             _save_projects(projects)
@@ -873,24 +919,39 @@ class AstraRequestHandler(BaseHTTPRequestHandler):
             if not name or not command:
                 self._send_json({"error": "name and command are required"}, status=400)
                 return
+            if not re.fullmatch(r"[a-z0-9_-]{1,48}", name):
+                self._send_json({"error": "Plugin name must be 1-48 lowercase alphanumeric, '_' or '-' characters"}, status=400)
+                return
 
-            user_plugin_dir = PluginLoader.get_user_plugin_dir() / name
+            cmd_tokens = command.split()
+            binary_name = cmd_tokens[0]
+            arg_tokens = [
+                t.replace("{target}", "{inputs.input_target}")
+                 .replace("{hosts}", "{inputs.input_target}")
+                 .replace("{endpoints}", "{inputs.input_target}")
+                 .replace("{output}", "{outputs.output_results}")
+                for t in cmd_tokens[1:]
+            ]
+            manifest_data = {
+                "id": name,
+                "name": name.replace("-", " ").replace("_", " ").title(),
+                "plugin_version": "1.0.0",
+                "author": "User Custom",
+                "description": "User registered custom script tool.",
+                "stage": "custom",
+                "binary": {"name": binary_name},
+                "inputs": [{"name": "input_target", "type": input_type, "source": "artifact"}],
+                "outputs": [{"name": "output_results", "type": output_type, "filename": "results.txt", "format": "txt"}],
+                "execution": {"args": arg_tokens},
+            }
+
+            base_plugin_dir = PluginLoader.get_user_plugin_dir().resolve()
+            user_plugin_dir = (base_plugin_dir / name).resolve()
+            if not user_plugin_dir.is_relative_to(base_plugin_dir):
+                self._send_json({"error": "Invalid plugin directory"}, status=400)
+                return
             user_plugin_dir.mkdir(parents=True, exist_ok=True)
-            manifest_yaml = f"""id: "{name}"
-name: "{name.title()}"
-version: "1.0.0"
-author: "User Custom"
-description: "User registered custom script tool."
-binary: "{command.split()[0]}"
-command_template: "{command}"
-inputs:
-  - name: "input_target"
-    type: "{input_type}"
-outputs:
-  - name: "output_results"
-    type: "{output_type}"
-"""
-            (user_plugin_dir / "plugin.yaml").write_text(manifest_yaml, encoding="utf-8")
+            (user_plugin_dir / "plugin.yaml").write_text(yaml.safe_dump(manifest_data, sort_keys=False), encoding="utf-8")
 
             cfg = _load_plugins_config()
             custom_list = cfg.setdefault("custom_plugins", [])
@@ -911,12 +972,15 @@ outputs:
             return
 
         if path.startswith("/api/session/") and path.endswith("/delete"):
-            session_id = path.replace("/api/session/", "").replace("/delete", "").strip().strip("/")
+            session_id = unquote(path.replace("/api/session/", "").replace("/delete", "")).strip().strip("/")
+            mgr = SessionManager()
+            if self._safe_session_dir(mgr, session_id) is None:
+                self._send_json({"error": "Invalid session ID"}, status=400)
+                return
             if CONTROLLER.is_scanning and CONTROLLER.active_session_id == session_id:
                 self._send_json({"error": "Cannot delete active running mission. Please abort the mission first."}, status=400)
                 return
 
-            mgr = SessionManager()
             success = mgr.delete_session(session_id)
             if success:
                 if CONTROLLER.active_session_id == session_id:
@@ -930,6 +994,11 @@ outputs:
         self._send_json({"error": "Not Found"}, status=404)
 
     def do_DELETE(self):
+        origin = self.headers.get("Origin")
+        if origin and not self._is_allowed_origin(origin):
+            self._send_json({"error": "Forbidden origin"}, status=403)
+            return
+
         parsed = urlparse(self.path)
         path = parsed.path
         query = parse_qs(parsed.query)
@@ -947,12 +1016,15 @@ outputs:
 
         # Delete single mission
         if path.startswith("/api/session/"):
-            session_id = path.replace("/api/session/", "").strip().strip("/")
+            session_id = unquote(path.replace("/api/session/", "")).strip().strip("/")
+            mgr = SessionManager()
+            if self._safe_session_dir(mgr, session_id) is None:
+                self._send_json({"error": "Invalid session ID"}, status=400)
+                return
             if CONTROLLER.is_scanning and CONTROLLER.active_session_id == session_id:
                 self._send_json({"error": "Cannot delete active running mission. Please abort the mission first."}, status=400)
                 return
 
-            mgr = SessionManager()
             success = mgr.delete_session(session_id)
             if success:
                 if CONTROLLER.active_session_id == session_id:
@@ -998,7 +1070,7 @@ outputs:
                     # Keepalive ping
                     self.wfile.write(b": ping\n\n")
                     self.wfile.flush()
-        except (BrokenPipeError, ConnectionResetError):
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
             pass
         finally:
             CONTROLLER.unsubscribe(q)

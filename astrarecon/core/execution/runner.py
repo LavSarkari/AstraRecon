@@ -5,7 +5,7 @@ import json
 import os
 import shutil
 import subprocess
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -67,6 +67,8 @@ class ExecutionEngine:
         self.checkpoints: dict[str, CheckpointDescriptor] = {}
         self.semaphore = asyncio.Semaphore(max_concurrent_workers)
         self._cancelled: bool = False
+        self._tool_versions: dict[str, str] = {}
+        self._cache_hit_nodes: set[str] = set()
 
     def cancel(self) -> None:
         """Explicitly cancels the running engine and terminates all active worker tasks."""
@@ -165,7 +167,15 @@ class ExecutionEngine:
 
                 await asyncio.sleep(0.05)
 
-            # Finalize status
+            # Finalize status and sync snapshot.node_states
+            for nid in self.graph.nodes:
+                if nid in self.completed_nodes:
+                    snapshot.node_states[nid] = NodeExecutionStatus.COMPLETED
+                elif nid in self.checkpoints:
+                    snapshot.node_states[nid] = self.checkpoints[nid].status
+                elif nid in self.failed_nodes:
+                    snapshot.node_states[nid] = NodeExecutionStatus.FAILED
+
             if len(self.completed_nodes) == len(self.graph.nodes):
                 snapshot.status = SessionStatus.COMPLETED
                 snapshot.progress_percentage = 100.0
@@ -177,6 +187,8 @@ class ExecutionEngine:
                 snapshot.progress_percentage = (len(self.completed_nodes) / max(len(self.graph.nodes), 1)) * 100.0
 
         except (asyncio.CancelledError, KeyboardInterrupt):
+            for nid, cp in self.checkpoints.items():
+                snapshot.node_states[nid] = cp.status
             snapshot.status = SessionStatus.INTERRUPTED
             self.session_manager.save_session_snapshot(self.session_dir, snapshot)
             # Cancel only in-flight worker tasks created by this engine instance
@@ -184,6 +196,8 @@ class ExecutionEngine:
                 task.cancel()
             raise
         except Exception as e:
+            for nid, cp in self.checkpoints.items():
+                snapshot.node_states[nid] = cp.status
             snapshot.status = SessionStatus.FAILED
             snapshot.error_message = str(e)
             self.session_manager.save_session_snapshot(self.session_dir, snapshot)
@@ -197,7 +211,7 @@ class ExecutionEngine:
         async with self.semaphore:
             node = self.graph.nodes[node_id]
             self._update_node_status(node_id, NodeExecutionStatus.RUNNING)
-            start_time = datetime.utcnow()
+            start_time = datetime.now(timezone.utc).replace(tzinfo=None)
 
             checkpoint = CheckpointDescriptor(
                 node_id=node_id,
@@ -213,12 +227,13 @@ class ExecutionEngine:
                     outputs = await self._execute_plugin_node(node)
 
                 # Mark complete
-                end_time = datetime.utcnow()
+                end_time = datetime.now(timezone.utc).replace(tzinfo=None)
                 checkpoint.status = NodeExecutionStatus.COMPLETED
                 checkpoint.completed_at = end_time
                 checkpoint.duration_seconds = (end_time - start_time).total_seconds()
                 checkpoint.outputs = outputs
                 checkpoint.exit_code = 0
+                checkpoint.cache_hit = node_id in self._cache_hit_nodes
 
                 self.node_artifacts[node_id] = {k: Path(v.path) for k, v in outputs.items()}
                 self.completed_nodes.add(node_id)
@@ -257,7 +272,7 @@ class ExecutionEngine:
                 )
 
             except asyncio.CancelledError:
-                end_time = datetime.utcnow()
+                end_time = datetime.now(timezone.utc).replace(tzinfo=None)
                 checkpoint.status = NodeExecutionStatus.FAILED
                 checkpoint.completed_at = end_time
                 checkpoint.duration_seconds = (end_time - start_time).total_seconds()
@@ -271,7 +286,7 @@ class ExecutionEngine:
                 self._update_node_status(node_id, NodeExecutionStatus.FAILED, message="Aborted")
                 raise
             except Exception as e:
-                end_time = datetime.utcnow()
+                end_time = datetime.now(timezone.utc).replace(tzinfo=None)
                 checkpoint.status = NodeExecutionStatus.FAILED
                 checkpoint.completed_at = end_time
                 checkpoint.duration_seconds = (end_time - start_time).total_seconds()
@@ -411,7 +426,12 @@ class ExecutionEngine:
 
         # 3. Check ~/.astrarecon/bin/ (managed binaries take priority)
         managed_bin = Path.home() / ".astrarecon" / "bin"
-        for candidate in [managed_bin / cmd, managed_bin / f"{cmd}.exe"]:
+        for candidate in [
+            managed_bin / cmd,
+            managed_bin / f"{cmd}.exe",
+            managed_bin / f"{cmd}.bat",
+            managed_bin / f"{cmd}.cmd",
+        ]:
             if candidate.is_file():
                 return str(candidate.resolve())
 
@@ -420,7 +440,7 @@ class ExecutionEngine:
         go_dirs = [Path(gopath) / "bin" if gopath else None, Path.home() / "go" / "bin"]
         for gdir in go_dirs:
             if gdir and gdir.is_dir():
-                for candidate in [gdir / cmd, gdir / f"{cmd}.exe"]:
+                for candidate in [gdir / cmd, gdir / f"{cmd}.exe", gdir / f"{cmd}.bat", gdir / f"{cmd}.cmd"]:
                     if candidate.is_file():
                         return str(candidate.resolve())
 
@@ -444,7 +464,12 @@ class ExecutionEngine:
             which_bname = shutil.which(bname)
             if which_bname:
                 return which_bname
-            for candidate in [managed_bin / bname, managed_bin / f"{bname}.exe"]:
+            for candidate in [
+                managed_bin / bname,
+                managed_bin / f"{bname}.exe",
+                managed_bin / f"{bname}.bat",
+                managed_bin / f"{bname}.cmd",
+            ]:
                 if candidate.is_file():
                     return str(candidate.resolve())
 
@@ -459,12 +484,38 @@ class ExecutionEngine:
             f"Install with 'astrarecon doctor --install-missing'"
         )
 
+    def _get_tool_version(self, manifest: PluginManifest, exe_path: str) -> str:
+        """Detects and caches the installed binary version for CAS key invalidation."""
+        if manifest.id in self._tool_versions:
+            return self._tool_versions[manifest.id]
+        version_str = manifest.binary.name
+        if manifest.binary and manifest.binary.version_flag:
+            try:
+                res = subprocess.run(
+                    [exe_path, manifest.binary.version_flag],
+                    capture_output=True,
+                    text=True,
+                    timeout=3,
+                )
+                combined = (res.stdout + "\n" + res.stderr).strip()
+                for line in combined.splitlines():
+                    if line.strip():
+                        version_str = line.strip()[:64]
+                        break
+            except Exception:
+                pass
+        self._tool_versions[manifest.id] = version_str
+        return version_str
+
     async def _execute_plugin_node(self, node) -> dict[str, ArtifactRef]:
         """Dispatches external CLI tool execution via ProcessRunner with CAS caching."""
         plugin_id = node.type.replace("plugin.", "")
         manifest = self.plugin_registry.get(plugin_id)
         if not manifest:
             raise ProcessExecutionError(f"Plugin '{plugin_id}' not found in registry")
+
+        exe_path = self._resolve_executable_path(manifest)
+        tool_ver = self._get_tool_version(manifest, exe_path)
 
         # Collect inputs from in-edges
         inputs_dict: dict[str, str] = {}
@@ -479,7 +530,6 @@ class ExecutionEngine:
             if companion.exists() and companion.stat().st_size > 0:
                 artifact_path = companion
             inputs_dict[edge.target_port] = str(artifact_path)
-            # Read first 8KB or sha256 of input artifact
             if artifact_path.exists():
                 input_hash_material.append(self.cas.calculate_file_sha256(artifact_path))
                 try:
@@ -492,35 +542,41 @@ class ExecutionEngine:
 
         combined_input_hash = "-".join(input_hash_material) or "seed"
 
-        # Check CAS cache if policy is fresh
-        cache_key = self.cas.compute_cache_key(
-            plugin_id=manifest.id,
-            plugin_version=manifest.plugin_version,
-            tool_version=manifest.binary.name,
-            config_dict=node.config,
-            input_artifact_hash=combined_input_hash,
-        )
+        def _port_cache_key(port_name: str, idx: int) -> str:
+            suffix = "" if idx == 0 else f"::{port_name}"
+            return self.cas.compute_cache_key(
+                plugin_id=manifest.id,
+                plugin_version=manifest.plugin_version,
+                tool_version=f"{tool_ver}{suffix}",
+                config_dict=node.config,
+                input_artifact_hash=combined_input_hash,
+            )
 
         outputs_dir = self.session_dir / "artifacts"
         logs_dir = self.session_dir / "logs"
         outputs_refs: dict[str, ArtifactRef] = {}
 
-        if manifest.cache.policy == "fresh":
-            cache_hit = self.cas.lookup_cache(cache_key)
-            if cache_hit:
-                sha256, blob_path, line_count = cache_hit
-                # Restore artifact via copy/link
-                out_spec = manifest.outputs[0]
-                target_file = outputs_dir / f"{node.id}_{out_spec.filename}"
-                shutil.copy2(blob_path, target_file)
-
-                outputs_refs[out_spec.name] = ArtifactRef(
-                    type=out_spec.type,
-                    path=str(target_file),
-                    sha256=sha256,
-                    line_count=line_count,
-                    cas_path=str(blob_path),
-                )
+        if manifest.cache.policy == "fresh" and manifest.outputs:
+            hits: list[tuple] = []
+            all_hit = True
+            for idx, out_spec in enumerate(manifest.outputs):
+                hit = self.cas.lookup_cache(_port_cache_key(out_spec.name, idx))
+                if not hit:
+                    all_hit = False
+                    break
+                hits.append((out_spec, hit))
+            if all_hit:
+                self._cache_hit_nodes.add(node.id)
+                for out_spec, (sha256, blob_path, line_count) in hits:
+                    target_file = outputs_dir / f"{node.id}_{out_spec.filename}"
+                    shutil.copy2(blob_path, target_file)
+                    outputs_refs[out_spec.name] = ArtifactRef(
+                        type=out_spec.type,
+                        path=str(target_file),
+                        sha256=sha256,
+                        line_count=line_count,
+                        cas_path=str(blob_path),
+                    )
                 return outputs_refs
 
         # Prepare outputs paths for command substitution
@@ -553,11 +609,17 @@ class ExecutionEngine:
                 )
             return outputs_refs
 
+        # Check for stdin input port
+        stdin_artifact: Optional[Path] = None
+        for inp in manifest.inputs:
+            if getattr(inp, "source", "param") == "stdin" and inp.name in inputs_dict:
+                stdin_artifact = Path(inputs_dict[inp.name])
+                break
+
         # Build command arguments vector with smart path resolution
-        cmd_args = [self._resolve_executable_path(manifest)]
+        cmd_args = [exe_path]
         for arg in manifest.execution.args:
             resolved_arg = arg
-            # Replace inputs (use string content for source="param", file path for source="artifact")
             for in_key, in_val in inputs_dict.items():
                 is_param_input = any(
                     inp.name == in_key and getattr(inp, "source", "param") == "param"
@@ -567,7 +629,6 @@ class ExecutionEngine:
                     resolved_arg = resolved_arg.replace(f"{{inputs.{in_key}}}", inputs_content[in_key])
                 else:
                     resolved_arg = resolved_arg.replace(f"{{inputs.{in_key}}}", in_val)
-            # Replace outputs
             for out_key, out_val in output_substitutions.items():
                 resolved_arg = resolved_arg.replace(f"{{outputs.{out_key}}}", out_val)
             cmd_args.append(resolved_arg)
@@ -589,6 +650,7 @@ class ExecutionEngine:
             stdout_path=stdout_log,
             stderr_path=stderr_log,
             timeout_seconds=manifest.execution.timeout_seconds,
+            stdin_path=stdin_artifact,
         )
 
         if exit_code != 0:
@@ -615,7 +677,7 @@ class ExecutionEngine:
             )
 
         # Commit produced outputs to CAS
-        for out_spec in manifest.outputs:
+        for idx, out_spec in enumerate(manifest.outputs):
             dest_file = Path(output_substitutions[out_spec.name])
             if (not dest_file.exists() or dest_file.stat().st_size == 0) and stdout_log.exists() and stdout_log.stat().st_size > 0:
                 # Capture tool stdout stream if tool writes directly to stdout (e.g. assetfinder)
@@ -625,10 +687,10 @@ class ExecutionEngine:
                 dest_file.touch()
 
             sha256, blob_path = self.cas.record_cache_entry(
-                cache_key=cache_key,
+                cache_key=_port_cache_key(out_spec.name, idx),
                 plugin_id=manifest.id,
                 plugin_version=manifest.plugin_version,
-                tool_version=manifest.binary.name,
+                tool_version=f"{tool_ver}{'' if idx == 0 else f'::{out_spec.name}'}",
                 artifact_file=dest_file,
                 ttl_hours=manifest.cache.default_ttl_hours,
             )

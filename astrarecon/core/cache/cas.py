@@ -4,7 +4,7 @@ import hashlib
 import json
 import shutil
 import sqlite3
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 
@@ -107,7 +107,7 @@ class ContentAddressedStore:
         except Exception:
             pass
 
-        now = datetime.utcnow()
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
         expires_at = now + timedelta(hours=ttl_hours)
 
         with sqlite3.connect(self.db_path) as conn:
@@ -135,7 +135,7 @@ class ContentAddressedStore:
         
         Returns (artifact_sha256, blob_path, line_count) or None.
         """
-        now = datetime.utcnow().isoformat()
+        now = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
         with sqlite3.connect(self.db_path) as conn:
             cursor = conn.execute("""
                 SELECT artifact_sha256, blob_path, line_count, expires_at
@@ -155,3 +155,47 @@ class ContentAddressedStore:
             return None
 
         return sha256, blob_path, line_count
+
+    def prune_cache(self, older_than_hours: int = 24) -> tuple[int, int]:
+        """Evicts cache entries older than `older_than_hours` (or already expired) and removes orphaned blobs.
+
+        Returns:
+            (evicted_entries_count, reclaimed_bytes)
+        """
+        cutoff = (datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=older_than_hours)).isoformat()
+        now = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
+
+        with sqlite3.connect(self.db_path) as conn:
+            cursor = conn.execute(
+                "SELECT COUNT(*) FROM cache_entries WHERE created_at < ? OR expires_at < ?",
+                (cutoff, now),
+            )
+            evicted = cursor.fetchone()[0]
+            conn.execute(
+                "DELETE FROM cache_entries WHERE created_at < ? OR expires_at < ?",
+                (cutoff, now),
+            )
+            conn.commit()
+            referenced = {
+                row[0] for row in conn.execute("SELECT artifact_sha256 FROM cache_entries").fetchall()
+            }
+
+        reclaimed_bytes = 0
+        if self.blobs_dir.exists():
+            for blob in list(self.blobs_dir.rglob("*")):
+                if blob.is_file() and blob.name not in referenced:
+                    try:
+                        size = blob.stat().st_size
+                        blob.unlink()
+                        reclaimed_bytes += size
+                    except OSError:
+                        pass
+            for sub in list(self.blobs_dir.iterdir()):
+                if sub.is_dir():
+                    try:
+                        if not any(sub.iterdir()):
+                            sub.rmdir()
+                    except OSError:
+                        pass
+
+        return evicted, reclaimed_bytes

@@ -561,7 +561,7 @@ def run_console():
                 render_banner()
 
             elif cmd == "clear":
-                os.system("clear" if os.name != "nt" else "cls")
+                console.clear()
 
             elif cmd == "back":
                 state.active_module = None
@@ -581,7 +581,9 @@ def run_console():
                         state.active_module = mod
                         state.set_option("WORKFLOW", sub)
                     elif mod.startswith("plugin/"):
+                        plugin_name = mod.split("/", 1)[1]
                         state.active_module = mod
+                        state.set_option("TOOLS", plugin_name)
                     else:
                         state.active_module = f"workflow/{mod}"
                         state.set_option("WORKFLOW", mod)
@@ -654,8 +656,8 @@ def run_console():
 
             elif cmd == "export":
                 if len(args) >= 2 and args[0] == "ai":
-                    from astrarecon.cli.export import export_ai_bundle
-                    export_ai_bundle(args[1], None)
+                    from astrarecon.cli.export import export_ai
+                    export_ai(session_id=args[1], output_dir=None, show=False)
                 else:
                     console.print("[dim]Usage: export ai <session_id>[/dim]")
 

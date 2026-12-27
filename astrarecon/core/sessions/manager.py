@@ -3,7 +3,7 @@
 import json
 import shutil
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
@@ -26,7 +26,7 @@ class SessionManager:
 
     def generate_session_id(self, target: str) -> str:
         """Generates a human-readable session ID (e.g. 2026-09-26-001-example-com)."""
-        date_str = datetime.utcnow().strftime("%Y-%m-%d")
+        date_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
         safe_target = target.replace(".", "-").replace("/", "").replace(":", "-")
         
         # Check existing sessions for today to compute next sequence number
@@ -65,8 +65,8 @@ class SessionManager:
                         target=target,
                         workflow_id=f"scan-{target}",
                         status=SessionStatus.CREATED,
-                        created_at=datetime.utcfromtimestamp(sdir.stat().st_ctime),
-                        updated_at=datetime.utcfromtimestamp(sdir.stat().st_mtime),
+                        created_at=datetime.fromtimestamp(sdir.stat().st_ctime, tz=timezone.utc).replace(tzinfo=None),
+                        updated_at=datetime.fromtimestamp(sdir.stat().st_mtime, tz=timezone.utc).replace(tzinfo=None),
                         node_states={},
                         progress_percentage=0.0,
                     )
@@ -106,7 +106,7 @@ class SessionManager:
             f.write(fingerprint.model_dump_json(indent=2))
 
         # Initialize session.json
-        now = datetime.utcnow()
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
         node_states = {node.id: NodeExecutionStatus.PENDING for node in workflow.nodes}
         snapshot = SessionSnapshot(
             session_id=sid,
@@ -124,7 +124,7 @@ class SessionManager:
 
     def save_session_snapshot(self, session_dir: Path, snapshot: SessionSnapshot) -> None:
         """Atomically saves session.json."""
-        snapshot.updated_at = datetime.utcnow()
+        snapshot.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
         tmp_file = session_dir / "session.json.tmp"
         final_file = session_dir / "session.json"
         

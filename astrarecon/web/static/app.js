@@ -1331,7 +1331,8 @@ async function loadNodeLogs(nodeId) {
     const res = await fetch(`/api/session/${state.activeSessionId}/logs/${nodeId}`);
     if (res.ok) {
       const data = await res.json();
-      logBox.textContent = data.logs || 'No log buffer output recorded yet for this stage.';
+      const combined = [data.stdout, data.stderr].filter(Boolean).join('\n--- stderr ---\n');
+      logBox.textContent = data.logs || combined || 'No log buffer output recorded yet for this stage.';
     }
   } catch (err) {
     logBox.textContent = `Error fetching stage logs: ${err.message}`;
@@ -1617,19 +1618,10 @@ function initTerminalActions() {
     window.open(`/api/session/${state.activeSessionId}/export/csv`, '_blank');
   });
 
-  document.getElementById('btn-copy-ai-prompt').addEventListener('click', async () => {
-    if (!state.activeSessionId) return showToast('No active session to generate prompt', 'warning');
-    try {
-      const res = await fetch(`/api/session/${state.activeSessionId}/export/ai`);
-      if (res.ok) {
-        const text = await res.text();
-        copyToClipboard(text, 'AI Distillation Prompt copied to clipboard!');
-      } else {
-        showToast('AI prompt bundle not found for this session', 'warning');
-      }
-    } catch (err) {
-      showToast(`Export error: ${err.message}`, 'error');
-    }
+  document.getElementById('btn-copy-ai-prompt').addEventListener('click', () => {
+    if (!state.activeSessionId) return showToast('No active session to export AI bundle', 'warning');
+    window.open(`/api/session/${encodeURIComponent(state.activeSessionId)}/export/ai`, '_blank');
+    showToast('Downloading AI Distillation Bundle (.zip)', 'success');
   });
 
   document.getElementById('btn-copy-all-subdomains').addEventListener('click', () => {
@@ -1713,9 +1705,9 @@ async function loadSessions() {
         <td style="color:var(--text-dim); font-size:11px;">${escapeHtml(s.started_at || s.created_at || '')}</td>
         <td>
           <div style="display:flex; align-items:center; gap:6px;">
-            <button class="btn-tiny" onclick="inspectSession('${s.id}')">Inspect Canvas</button>
-            <button class="btn-tiny" onclick="window.open('/api/session/${s.id}/export/json', '_blank')">JSON</button>
-            <button class="btn-tiny btn-danger-icon" onclick="confirmDeleteMission('${s.id}', '${escapeHtml(s.target)}')" title="Delete mission history">
+            <button class="btn-tiny" onclick="inspectSession('${escapeHtml(s.id)}')">Inspect Canvas</button>
+            <button class="btn-tiny" onclick="window.open('/api/session/${encodeURIComponent(s.id)}/export/json', '_blank')">JSON</button>
+            <button class="btn-tiny btn-danger-icon" onclick="confirmDeleteMission('${escapeHtml(s.id)}', '${escapeHtml(s.target)}')" title="Delete mission history">
               <svg viewBox="0 0 24 24" class="svg-icon"><use href="#icon-trash"/></svg>
             </button>
           </div>
@@ -1815,18 +1807,17 @@ async function loadDoctorData() {
         path: data.path
       }));
 
-      if (pluginsRes && Array.isArray(pluginsRes.plugins)) {
-        pluginsRes.plugins.forEach(p => {
-          if (!tools.some(t => t.name.toLowerCase() === p.name.toLowerCase())) {
-            tools.push({
-              name: p.name,
-              installed: true,
-              version: p.version || '1.0.0',
-              path: `Plugin (${p.stage})`
-            });
-          }
-        });
-      }
+      const pluginList = Array.isArray(pluginsRes) ? pluginsRes : (pluginsRes && Array.isArray(pluginsRes.plugins) ? pluginsRes.plugins : []);
+      pluginList.forEach(p => {
+        if (!tools.some(t => t.name.toLowerCase() === (p.name || p.id).toLowerCase())) {
+          tools.push({
+            name: p.name || p.id,
+            installed: true,
+            version: p.version || '1.0.0',
+            path: `Plugin (${p.stage})`
+          });
+        }
+      });
 
       const installedCount = tools.filter(t => t.installed).length;
       document.getElementById('sys-tools-count').textContent = `${installedCount} / ${tools.length} Installed`;
@@ -1993,10 +1984,10 @@ async function loadRecentEngagements() {
           <button class="btn-primary-gradient" style="height:28px; padding:0 10px; font-size:11px;" onclick="quickRescanTarget('${escapeHtml(r.target)}')">
             Re-scan ↻
           </button>
-          <button class="btn-tiny" onclick="quickInspectSession('${r.session_id}')">
+          <button class="btn-tiny" onclick="quickInspectSession('${escapeHtml(r.session_id)}')">
             Inspect Canvas ↗
           </button>
-          <button class="btn-tiny btn-danger-icon" onclick="event.stopPropagation(); confirmDeleteMission('${r.session_id}', '${escapeHtml(r.target)}')" title="Delete mission history">
+          <button class="btn-tiny btn-danger-icon" onclick="event.stopPropagation(); confirmDeleteMission('${escapeHtml(r.session_id)}', '${escapeHtml(r.target)}')" title="Delete mission history">
             <svg viewBox="0 0 24 24" class="svg-icon"><use href="#icon-trash"/></svg>
           </button>
         </div>
@@ -2077,15 +2068,15 @@ async function loadWorkspaces() {
     list.innerHTML = projects.map(p => {
       const isActive = state.activeWorkspace.id === p.id;
       return `
-        <div class="workspace-item ${isActive ? 'active' : ''}" onclick="switchWorkspace('${p.id}')">
+        <button type="button" class="workspace-item ${isActive ? 'active' : ''}" onclick="switchWorkspace('${escapeHtml(p.id)}')" style="width:100%; text-align:left;">
           <div>
             <div class="workspace-item-title">${escapeHtml(p.name)}</div>
             <div class="workspace-item-meta">${p.target ? 'Target: ' + escapeHtml(p.target) : 'Unbound Scope'}</div>
           </div>
           <div>
-            ${isActive ? '<span class="badge-sev low">ACTIVE</span>' : '<button class="btn-tiny">Switch</button>'}
+            ${isActive ? '<span class="badge-sev low">ACTIVE</span>' : '<span class="btn-tiny">Switch</span>'}
           </div>
-        </div>
+        </button>
       `;
     }).join('');
   } catch (err) {
@@ -2305,8 +2296,7 @@ function initDeleteConfirmationModal() {
               if (inputTarget) inputTarget.value = '';
               const findingsSelect = document.getElementById('select-findings-session');
               if (findingsSelect) findingsSelect.innerHTML = '<option value="">No missions recorded</option>';
-              renderFindingsTable([], []);
-              renderSubdomainsTable([]);
+              if (typeof renderFindings === 'function') renderFindings({ subdomains: [], live_hosts: [], findings: [] });
               const elSubs = document.getElementById('stat-subdomains-count');
               if (elSubs) elSubs.textContent = '0';
               const elHosts = document.getElementById('stat-hosts-count');
@@ -2337,8 +2327,7 @@ function initDeleteConfirmationModal() {
           if (inputTarget) inputTarget.value = '';
           const findingsSelect = document.getElementById('select-findings-session');
           if (findingsSelect) findingsSelect.innerHTML = '<option value="">No missions recorded</option>';
-          renderFindingsTable([], []);
-          renderSubdomainsTable([]);
+          if (typeof renderFindings === 'function') renderFindings({ subdomains: [], live_hosts: [], findings: [] });
           const elSubs = document.getElementById('stat-subdomains-count');
           if (elSubs) elSubs.textContent = '0';
           const elHosts = document.getElementById('stat-hosts-count');
@@ -2539,9 +2528,10 @@ async function loadInitialData() {
   try {
     const presets = await fetch('/api/presets').then(r => r.json()).catch(() => []);
     if (presets && presets.length > 0) {
-      select.innerHTML = presets.map(p => `
-        <option value="${p.id}">${escapeHtml(p.name)} (${p.stages ? p.stages.length : p.node_count || 4} Stages)</option>
-      `).join('');
+      select.innerHTML = presets.map(p => {
+        const cleanName = String(p.name || '').replace(/\s*\(\d+-Stage\)\s*$/i, '');
+        return `<option value="${escapeHtml(p.id)}">${escapeHtml(cleanName)} (${p.stages ? p.stages.length : p.node_count || 4} Stages)</option>`;
+      }).join('');
     }
   } catch (err) {
     console.error('Initial preset fetch error:', err);

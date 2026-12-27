@@ -40,11 +40,11 @@ def list_sessions():
         return
 
     table = Table(title="Recorded Scan Sessions", show_header=True, header_style="bold cyan")
-    table.add_column("Session ID", width=28)
-    table.add_column("Target", width=22)
-    table.add_column("Status", width=14)
-    table.add_column("Progress", width=10)
-    table.add_column("Created At")
+    table.add_column("Session ID", min_width=24, no_wrap=True)
+    table.add_column("Target", min_width=14, max_width=24)
+    table.add_column("Status", width=12)
+    table.add_column("Progress", width=8, justify="right")
+    table.add_column("Created At", width=19, no_wrap=True)
 
     for folder in session_folders:
         try:

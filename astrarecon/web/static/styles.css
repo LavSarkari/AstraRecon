@@ -295,6 +295,14 @@ body {
   align-items: center;
   gap: 6px;
   letter-spacing: 0.04em;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+@media (max-width: 1320px) {
+  .badge-vps-pill {
+    display: none;
+  }
 }
 
 .dot-online {
@@ -320,14 +328,15 @@ body {
   background: transparent;
   color: var(--text-normal);
   border: 1px solid transparent;
-  padding: 6px 14px;
+  padding: 6px 12px;
   border-radius: var(--radius-sm);
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
+  white-space: nowrap;
   transition: all 0.15s ease-out;
 }
 
@@ -934,7 +943,7 @@ body {
   background: transparent;
   border: none;
   outline: none;
-  color: #ffffff;
+  color: var(--text-high);
   font-family: var(--font-mono);
   font-size: 13px;
   width: 100%;
@@ -1843,6 +1852,16 @@ body {
   flex-shrink: 0;
 }
 
+#view-doctor .stats-grid {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+@media (max-width: 1100px) {
+  #view-doctor .stats-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
 .stat-card {
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
@@ -2595,7 +2614,7 @@ body {
 .workspace-pill:hover {
   background: var(--bg-elevated);
   border-color: var(--border-light);
-  color: #fff;
+  color: var(--text-high);
 }
 
 .workspace-pill .caret-down {
@@ -2868,7 +2887,7 @@ body {
 .form-input {
   background: var(--bg-input);
   border: 1px solid var(--border-subtle);
-  color: #fff;
+  color: var(--text-high);
   font-family: var(--font-mono);
   font-size: 12px;
   padding: 8px 12px;

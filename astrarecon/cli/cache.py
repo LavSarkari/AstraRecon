@@ -39,10 +39,32 @@ def cache_stats():
     console.print(table)
 
 
+def _parse_age_hours(age_str: str) -> int:
+    s = age_str.strip().lower()
+    if s.endswith("d") and s[:-1].isdigit():
+        return int(s[:-1]) * 24
+    if s.endswith("h") and s[:-1].isdigit():
+        return int(s[:-1])
+    if s.endswith("m") and s[:-1].isdigit():
+        return max(1, int(s[:-1]) // 60)
+    if s.isdigit():
+        return int(s)
+    raise typer.BadParameter(f"Invalid duration '{age_str}'. Use formats like 24h, 48h, or 7d.")
+
+
 @app.command("prune")
 def cache_prune(
     older_than: str = typer.Option("24h", "--older-than", help="Age threshold to evict (e.g. 24h, 48h, 7d)")
 ):
     """Prune stale or expired blobs from the CAS cache."""
-    console.print(f"[yellow]Pruning cache entries older than {older_than}...[/yellow]")
-    console.print("[green]Cache pruning completed.[/green]")
+    from astrarecon.core.cache.cas import ContentAddressedStore
+
+    hours = _parse_age_hours(older_than)
+    console.print(f"[yellow]Pruning cache entries older than {older_than} ({hours}h)...[/yellow]")
+    cas = ContentAddressedStore(base_dir=get_cache_dir())
+    evicted, reclaimed = cas.prune_cache(older_than_hours=hours)
+    reclaimed_mb = reclaimed / (1024 * 1024)
+    console.print(
+        f"[green]Cache pruning completed:[/green] evicted {evicted} entry(ies), "
+        f"reclaimed {reclaimed_mb:.2f} MB ({reclaimed:,} bytes)."
+    )

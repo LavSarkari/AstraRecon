@@ -132,8 +132,6 @@ flowchart TD
   <img src="assets/cli-live-demo.gif" alt="AstraRecon Live WSL Terminal Scan Demo" width="860" />
 </p>
 
-> 🎬 **Introduction Video:** Watch the motion-graphics overview with audio in [`assets/astrarecon-intro.mp4`](assets/astrarecon-intro.mp4).
-
 ---
 
 ## Interface Tour (CLI-First)

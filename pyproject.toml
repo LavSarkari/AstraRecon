@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "astrarecon"
-version = "0.2.0"
+dynamic = ["version"]
 description = "Linux-first, DAG-based recon orchestration engine with persistent sessions and Content-Addressed Storage."
 readme = "README.md"
 license = { text = "MIT" }
@@ -63,6 +63,9 @@ Homepage = "https://github.com/LavSarkari/AstraRecon"
 Documentation = "https://github.com/LavSarkari/AstraRecon#readme"
 Repository = "https://github.com/LavSarkari/AstraRecon"
 Issues = "https://github.com/LavSarkari/AstraRecon/issues"
+
+[tool.hatch.version]
+path = "astrarecon/__init__.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["astrarecon"]

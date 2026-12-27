@@ -79,32 +79,49 @@ flowchart TD
 
 ---
 
-## Interface Tour
+## Live CLI Demo (WSL2 / Linux)
 
-### 1. Live Scan Dashboard — `astrarecon scan example.com`
+<p align="center">
+  <img src="assets/cli-live-demo.gif" alt="AstraRecon Live WSL Terminal Scan Demo" width="860" />
+</p>
 
-```text
-╭─ ASTRARECON ─ example.com [00:42] ──────────────────────────╮
-│                                                             │
-│  ✔  Target Input       Success         0.0s        1 items  │
-│  ✔  Scope Guard        Success         0.0s        1 items  │
-│  ✔  Subfinder          Success         4.2s      142 items  │
-│  ✔  Assetfinder        Success         2.8s       88 items  │
-│  ✔  OWASP Amass        Success        32.1s      194 items  │
-│  ✔  Union Dedupe       Success         0.1s      216 items  │
-│  ✔  DNSX               Success         3.4s       48 items  │
-│  ✔  Naabu              Success        12.8s       72 items  │
-│  ✔  HTTPX              Success         4.1s       48 items  │
-│  ✔  GetAllUrls (gau)   Success         8.6s      512 items  │
-│  ✔  Katana             Success        15.3s      340 items  │
-│  ✔  Nuclei             Success        18.7s        3 items  │
-│   ────────────────────────────────────────────────────────  │
-│   ✔ All 12 pipeline stages completed successfully.          │
-│                                                             │
-╰─────────────────────────────────────────────────────────────╯
-```
+> 🎬 **Introduction Video:** Watch the motion-graphics overview with audio in [`assets/astrarecon-intro.mp4`](assets/astrarecon-intro.mp4).
 
-### 2. Existing Session Detection & Quick Actions
+---
+
+## Interface Tour (CLI-First)
+
+### 1. Live Scan Dashboard & Post-Scan Summary — `astrarecon scan`
+
+Real-time in-place Rich viewport with topological stage tracking, elapsed timers, item counts, and automatic AI distillation export:
+
+<p align="center">
+  <img src="assets/cli-scan.png" alt="AstraRecon Live Scan Dashboard in WSL" width="860" />
+</p>
+
+### 2. Interactive Reconnaissance Shell — `astrarecon -i`
+
+Persistent interactive console with Tab completion, workflow/plugin switching, and live option inspection:
+
+<p align="center">
+  <img src="assets/cli-console.png" alt="AstraRecon Interactive Console in WSL" width="860" />
+</p>
+
+### 3. Environment & 13-Tool Arsenal Doctor — `astrarecon doctor`
+
+Instant verification of Python/Go runtimes and all 13 security tool binaries:
+
+<p align="center">
+  <img src="assets/cli-doctor.png" alt="AstraRecon Environment Doctor in WSL" width="860" />
+</p>
+
+### 4. Startup Overview — `astrarecon`
+
+<p align="center">
+  <img src="assets/cli-startup.png" alt="AstraRecon CLI Startup Overview in WSL" width="820" />
+</p>
+
+### 5. Existing Session Detection & Quick Actions
 
 When previous recon runs exist for the target, AstraRecon presents an interactive menu with instant resumption, viewing, and clearing options:
 
@@ -470,7 +487,7 @@ astrarecon update --source github
 ## Contributing & Testing
 
 ```bash
-# Run the complete test suite (35 unit and integration tests)
+# Run the complete test suite (66 unit and integration tests)
 uv run --with pytest --with pytest-asyncio pytest tests/
 
 # Build distribution bundle

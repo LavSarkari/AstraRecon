@@ -27,9 +27,19 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install build tools
+      - name: Verify tag matches package version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          python -c "import re, os; v = re.search(r'__version__\s*=\s*\"([^\"]+)\"', open('astrarecon/__init__.py').read()).group(1); tag = os.environ['GITHUB_REF_NAME']; assert tag == f'v{v}', f'Tag {tag} does not match __version__ v{v}'; print(f'Verified tag {tag} == v{v}')"
+
+      - name: Install package and run test suite
         run: |
           python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+          pytest -v
+
+      - name: Install build tools
+        run: |
           python -m pip install build twine
 
       - name: Build sdist and wheel

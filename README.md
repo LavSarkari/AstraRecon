@@ -31,7 +31,10 @@
   <a href="#ai-distillation-bundle"><strong>🧠 AI Exports</strong></a> &nbsp;•&nbsp;
   <a href="#visual-dag-canvas--web-dashboard"><strong>🌐 Web UI</strong></a> &nbsp;•&nbsp;
   <a href="ARCHITECTURE.md"><strong>📐 Architecture</strong></a> &nbsp;•&nbsp;
-  <a href="ROADMAP.md"><strong>🗺️ Roadmap</strong></a>
+  <a href="ROADMAP.md"><strong>🗺️ Roadmap</strong></a> &nbsp;•&nbsp;
+  <a href="CHANGELOG.md"><strong>📝 Changelog</strong></a> &nbsp;•&nbsp;
+  <a href="SECURITY.md"><strong>🛡️ Security</strong></a> &nbsp;•&nbsp;
+  <a href="CONTRIBUTING.md"><strong>🤝 Contribute</strong></a>
 </p>
 
 ---
@@ -504,7 +507,7 @@ python -m build
 python -m twine check dist/*
 ```
 
-Pull requests and issues are welcome! For major pipeline changes or new plugins, please open an issue first to discuss the design.
+Pull requests and issues are welcome! See [`CONTRIBUTING.md`](CONTRIBUTING.md) for development setup and plugin authoring guidelines, [`SECURITY.md`](SECURITY.md) for responsible disclosure, [`CHANGELOG.md`](CHANGELOG.md) for release history, and [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) for community standards.
 
 ---
 
